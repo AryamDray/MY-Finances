@@ -908,8 +908,11 @@ function syncStatus(){if(!acct)return{icon:'🟡',text:'Solo local',c:'amber'};i
 function updateBadge(){const s=syncStatus(),b=$('#syncBadge');if(!b)return;b.innerHTML=`<span class="${syncing?'spin':''}">${s.icon}</span> <span class="hidden sm:inline">${s.text}</span>`;b.title=s.text+(lastErr?': '+lastErr:'')}
 function slog(op,res){db.syncLog.push({ts:now(),user:acctName(),device,op,res:String(res)});if(db.syncLog.length>300)db.syncLog.splice(0,100);saveLocal()}
 function scheduleSync(){clearTimeout(syncTimer);if(acct)syncTimer=setTimeout(()=>syncNow(),1500)}
+const MSAL_SRC=['https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js','https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js','https://unpkg.com/@azure/msal-browser@2.38.3/lib/msal-browser.min.js','https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.37.1/lib/msal-browser.min.js'];
+function loadScript(u){return new Promise(res=>{const el=document.createElement('script');const t=setTimeout(()=>{el.remove();res(false)},12000);el.src=u;el.onload=()=>{clearTimeout(t);res(!!window.msal)};el.onerror=()=>{clearTimeout(t);el.remove();res(false)};document.head.appendChild(el)})}
+async function ensureMsal(){if(window.msal)return true;const bad=[];for(const u of MSAL_SRC){if(await loadScript(u))return true;bad.push(new URL(u).host)}lastErr='La librería de Microsoft (MSAL) no se pudo descargar desde '+bad.join(', ')+'. Probable bloqueo de red, antivirus, extensión del navegador o DNS; prueba otra red, otro navegador o una ventana de incógnito';return false}
 async function initAuth(){const cid=localStorage.getItem('fp_clientId');if(!cid){updateBadge();return}
- if(!window.msal){lastErr='La librería de Microsoft (MSAL) no cargó: revisa la conexión o desactiva bloqueadores de anuncios para este sitio';updateBadge();return}
+ if(!await ensureMsal()){updateBadge();return}
  try{msalApp=new msal.PublicClientApplication({auth:{clientId:cid,authority:'https://login.microsoftonline.com/common',redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});if(msalApp.initialize)await msalApp.initialize();
   const r=await msalApp.handleRedirectPromise();acct=(r&&r.account)||msalApp.getAllAccounts()[0]||null;if(acct){msalApp.setActiveAccount(acct);syncNow()}lastErr=null;updateBadge()}catch(e){lastErr=e.message;console.error(e);updateBadge()}}
 async function login(){if(!localStorage.getItem('fp_clientId')){toast('Guarda primero el Client ID de Azure','err');return}
