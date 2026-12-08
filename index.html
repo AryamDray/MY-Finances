@@ -908,10 +908,13 @@ function syncStatus(){if(!acct)return{icon:'🟡',text:'Solo local',c:'amber'};i
 function updateBadge(){const s=syncStatus(),b=$('#syncBadge');if(!b)return;b.innerHTML=`<span class="${syncing?'spin':''}">${s.icon}</span> <span class="hidden sm:inline">${s.text}</span>`;b.title=s.text+(lastErr?': '+lastErr:'')}
 function slog(op,res){db.syncLog.push({ts:now(),user:acctName(),device,op,res:String(res)});if(db.syncLog.length>300)db.syncLog.splice(0,100);saveLocal()}
 function scheduleSync(){clearTimeout(syncTimer);if(acct)syncTimer=setTimeout(()=>syncNow(),1500)}
-async function initAuth(){const cid=localStorage.getItem('fp_clientId');if(!cid||!window.msal){updateBadge();return}
+async function initAuth(){const cid=localStorage.getItem('fp_clientId');if(!cid){updateBadge();return}
+ if(!window.msal){lastErr='La librería de Microsoft (MSAL) no cargó: revisa la conexión o desactiva bloqueadores de anuncios para este sitio';updateBadge();return}
  try{msalApp=new msal.PublicClientApplication({auth:{clientId:cid,authority:'https://login.microsoftonline.com/common',redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});if(msalApp.initialize)await msalApp.initialize();
-  const r=await msalApp.handleRedirectPromise();acct=(r&&r.account)||msalApp.getAllAccounts()[0]||null;if(acct){msalApp.setActiveAccount(acct);syncNow()}updateBadge()}catch(e){lastErr=e.message;updateBadge()}}
-async function login(){if(!msalApp){toast('Guarda primero el Client ID de Azure','err');return}
+  const r=await msalApp.handleRedirectPromise();acct=(r&&r.account)||msalApp.getAllAccounts()[0]||null;if(acct){msalApp.setActiveAccount(acct);syncNow()}lastErr=null;updateBadge()}catch(e){lastErr=e.message;console.error(e);updateBadge()}}
+async function login(){if(!localStorage.getItem('fp_clientId')){toast('Guarda primero el Client ID de Azure','err');return}
+ if(!msalApp)await initAuth();
+ if(!msalApp){toast('No se pudo iniciar Microsoft: '+(lastErr||'error desconocido')+(location.protocol==='file:'?' · Abre la app desde https:// o http://localhost':''),'err');return}
  try{if(COARSE){await msalApp.loginRedirect({scopes:SCOPES});return}const r=await msalApp.loginPopup({scopes:SCOPES,prompt:'select_account'});acct=r.account;msalApp.setActiveAccount(acct);lastErr=null;slog('Inicio de sesión','OK');toast('Sesión iniciada');render();syncNow()}
  catch(e){if(/popup/.test(e.errorCode||'')){await msalApp.loginRedirect({scopes:SCOPES})}else{lastErr=e.message;toast('Error de inicio de sesión: '+e.message,'err');updateBadge()}}}
 async function logout(){const a=acct;acct=null;lastErr=null;slog('Cierre de sesión','OK');render();try{await msalApp.logoutPopup({account:a,postLogoutRedirectUri:location.origin+location.pathname})}catch(e){}}
@@ -1051,7 +1054,8 @@ const ACT={
    if(v==='add'){ensureCat(g.cat,g.macro&&MACROS.includes(g.macro)?g.macro:guessMacro(g.cat),g.sub,g.con);p=[g.cat,g.sub,g.con]}else if(v==='trim')p=trimPath(g.cat,g.sub,g.con);else p=auditPaths[+v.slice(1)];
    g.items.forEach(it=>{setPath(it,p);n++})});
   if(n){commit('Validar catálogo');closeModal(true);render();toast(n+' campos asociados al catálogo')}else toast('No hay cambios que aplicar','info')},
- 'save-cid':()=>{localStorage.setItem('fp_clientId',$('#cidInp').value.trim());toast('ID guardado; recargando…','info');setTimeout(()=>location.reload(),700)},
+ 'save-cid':async()=>{const v=$('#cidInp').value.trim();if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)){toast('El ID debe tener formato 00000000-0000-0000-0000-000000000000 (Id. de aplicación (cliente), no el nombre ni el Id. de objeto)','err');return}
+  localStorage.setItem('fp_clientId',v);msalApp=null;await initAuth();toast(msalApp?'ID guardado. Ya puedes iniciar sesión':'ID guardado, pero hay un problema: '+(lastErr||'desconocido'),msalApp?'info':'err');render()},
  'login':login,'logout':logout,'sync':()=>{if(!acct){go('ajustes');return}syncNow(true)},'sync-force':()=>syncNow(true),
  'install':()=>{if(dip){dip.prompt();dip=null}else toast('Usa el menú del navegador → "Instalar aplicación" (requiere https)','info')},
  'theme':toggleTheme,'dl-sw':()=>download('service-worker.js',SW_SRC,'text/javascript'),'dl-manifest':()=>download('manifest.json',JSON.stringify(manifest(),null,1),'application/json'),
