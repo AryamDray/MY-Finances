@@ -2,7 +2,7 @@
  "name": "Finanzas Personales Pro",
  "short_name": "Finanzas",
  "description": "Gestión financiera personal con sincronización OneDrive",
- "start_url": "file:///C:/Users/MAYRA/Downloads/FinanzasPersonalesPro%20(8).html",
+ "start_url": "file:///C:/Users/MAYRA/Downloads/index.html",
  "scope": "file:///C:/Users/MAYRA/Downloads/",
  "display": "standalone",
  "orientation": "portrait",
