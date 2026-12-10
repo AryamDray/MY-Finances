@@ -93,7 +93,7 @@ const ESTADOS_META=['Pendiente','Activa','Cumplida','Cancelada','Archivada'];
 const PRIOR=['Alta','Media','Baja'];
 const FREQS=['Semanal','Quincenal','Mensual','Bimestral','Trimestral','Semestral','Anual'];
 const SCN={Conservador:{i:.95,g:1.1},Realista:{i:1,g:1},Optimista:{i:1.05,g:.95}};
-const COLS=['movements','budgets','goals','recurring','assets','banks','accounts'];
+const COLS=['movements','budgets','goals','recurring','assets','banks','accounts','pockets','pocketTx'];
 const PAL=['#6366f1','#10b981','#f59e0b','#ef4444','#06b6d4','#8b5cf6','#ec4899','#84cc16','#f97316','#14b8a6'];
 const COARSE=matchMedia('(pointer:coarse)').matches;
 const $=(s,r=document)=>r.querySelector(s);
@@ -260,6 +260,9 @@ function sysPath(kind){const p=db.settings[kind==='tdc'?'sysTdc':'sysTrf'];
 const EMERG_META='__emerg';
 function emergMatch(m){if(!isConf(m))return false;if(m.meta===EMERG_META)return m.tipo==='Gasto'||m.tipo==='Ahorro';const S=db.settings;return m.categoria===S.emergCat&&(!S.emergSub||m.subcategoria===S.emergSub)&&(!S.emergCon||m.concepto===S.emergCon)&&(m.tipo==='Ahorro'||m.tipo==='Gasto')}
 const emergAmt=m=>m.tipo==='Gasto'?-num(m.monto):num(m.monto);
+const PK='pk:';
+const isPk=v=>String(v||'').startsWith(PK);
+const pocketBal=(p,exId)=>{let v=0;db.pocketTx.forEach(t=>{if(t.pocketId===p.id)v+=t.tipo==='aporte'?num(t.monto):-num(t.monto)});db.movements.forEach(m=>{if(m.id!==exId&&isConf(m)&&m.meta===PK+p.id&&m.tipo==='Gasto')v-=num(m.monto)});return v};
 const savAmt=m=>m.tipo==='Gasto'?-num(m.monto):num(m.monto);
 const emergPath=()=>pathLbl(db.settings.emergCat,db.settings.emergSub,db.settings.emergCon);
 
@@ -296,6 +299,7 @@ const goalAmt=m=>goalSign(m)*num(m.monto);
 function goalMatches(g,m){
  if(!isConf(m))return false;
  /* 1) Si el movimiento tiene una meta asociada que existe, cuenta SOLO para esa meta (sin cruces) */
+ if(m.meta===EMERG_META||isPk(m.meta))return false;
  if(m.meta){const t=db.goals.find(x=>x.id===m.meta||x.nombre===m.meta);if(t)return t===g&&(isSav(m)||m.tipo==='Transferencia'||m.tipo==='Gasto')}
  if(g.inicio&&m.fecha<g.inicio)return false;
  /* 2) Meta ligada a catálogo: coincide por categoría › subcategoría (› concepto si se eligió). La cuenta NO cuenta como vía alterna */
@@ -305,24 +309,25 @@ function goalMatches(g,m){
  return false}
 function goalMovs(g){return db.movements.filter(m=>goalMatches(g,m))}
 const GOAL_HOLD=['Activa','Cumplida'];
-function reserve(){const b=balances(),R={};db.accounts.forEach(a=>{if(a.tipo!=='tdc')R[a.id]={bal:b[a.id],goals:[],commG:0,fund:0,comm:0,free:0,fundReal:0,fundGap:0}});
+function reserve(){const b=balances(),R={};db.accounts.forEach(a=>{if(a.tipo!=='tdc')R[a.id]={bal:b[a.id],goals:[],commG:0,pockets:[],commP:0,fund:0,comm:0,free:0,fundReal:0,fundGap:0}});
  const fa=db.settings.emergAcc;if(fa&&R[fa])R[fa].fund=emergency().actual;
+ db.pockets.forEach(p=>{if(R[p.cuentaId]){const v=Math.max(0,pocketBal(p));R[p.cuentaId].pockets.push({p,acc:v});R[p.cuentaId].commP+=v}});
  const SF=db.settings,sameFund=g=>fa&&R[fa]&&g.categoria===SF.emergCat&&(g.subcategoria||'')===(SF.emergSub||'')&&(g.concepto||'')===(SF.emergCon||'');
  db.goals.filter(g=>g.cuentaId&&R[g.cuentaId]&&GOAL_HOLD.includes(g.estado)&&!sameFund(g)).forEach(g=>{const i=goalInfo(g);R[g.cuentaId].goals.push({g,acc:i.acc});R[g.cuentaId].commG+=i.acc});
- Object.values(R).forEach(r=>{r.comm=r.fund+r.commG;r.free=r.bal-r.comm;const av=Math.max(0,r.bal);r.fundReal=Math.min(r.fund,av);r.fundGap=r.fund-r.fundReal;const rem=av-r.fundReal,k=r.commG>0?Math.min(1,rem/r.commG):1;r.goals.forEach(x=>{x.real=x.acc*k;x.gap=x.acc-x.real})});return R}
+ Object.values(R).forEach(r=>{r.comm=r.fund+r.commP+r.commG;r.free=r.bal-r.comm;const av=Math.max(0,r.bal);r.fundReal=Math.min(r.fund,av);r.fundGap=r.fund-r.fundReal;const rem1=av-r.fundReal,kp=r.commP>0?Math.min(1,rem1/r.commP):1;r.pockets.forEach(x=>{x.real=x.acc*kp;x.gap=x.acc-x.real});const rem2=Math.max(0,rem1-r.commP),k=r.commG>0?Math.min(1,rem2/r.commG):1;r.goals.forEach(x=>{x.real=x.acc*k;x.gap=x.acc-x.real})});return R}
 function freeTotal(R){R=R||reserve();return Object.values(R).reduce((s,r)=>s+r.free,0)}
 function reserveAlerts(){const R=reserve(),out=[];db.accounts.forEach(a=>{const r=R[a.id];if(!r)return;const nm='<b>'+esc(accLabel(a))+'</b>';
   if(r.bal<-.005)out.push(['rose','Sobregiro en '+nm+': saldo '+money(r.bal)+(r.comm>0?' y comprometido por '+money(r.comm):'')]);
-  else if(r.comm>0&&r.free<-.005){const gg=r.goals.reduce((q,x)=>q+x.gap,0),parts=[];if(r.fundGap>.005)parts.push('fondo de emergencia '+money(r.fundGap));if(gg>.005)parts.push('metas '+money(gg));
-   const names=(r.fund>0?['Fondo de emergencia']:[]).concat(r.goals.map(x=>x.g.nombre));
+  else if(r.comm>0&&r.free<-.005){const gg=r.goals.reduce((q,x)=>q+x.gap,0),parts=[];const pg=r.pockets.reduce((q,x)=>q+x.gap,0);if(r.fundGap>.005)parts.push('fondo de emergencia '+money(r.fundGap));if(pg>.005)parts.push('bolsillos '+money(pg));if(gg>.005)parts.push('metas '+money(gg));
+   const names=(r.fund>0?['Fondo de emergencia']:[]).concat(r.pockets.map(x=>'Bolsillo '+x.p.nombre),r.goals.map(x=>x.g.nombre));
    out.push(['amber',nm+': lo comprometido ('+names.map(esc).join(', ')+') suma '+money(r.comm)+' pero el saldo es '+money(r.bal)+' · faltan <b>'+money(-r.free)+'</b> ('+parts.join(' · ')+')'])}});
  return out.length?`<div class="space-y-2">${out.map(([c,t])=>`<div class="px-3 py-2 rounded-xl text-sm bg-${c}-50 text-${c}-700 dark:bg-${c}-900/30 dark:text-${c}-300"><i class="fa-solid fa-triangle-exclamation"></i> ${t}</div>`).join('')}</div>`:''}
 function invasion(t,exId){if(t.estado==='Pendiente')return null;if(!['Gasto','Ahorro','Transferencia','PagoTDC'].includes(t.tipo))return null;const a=db.accounts.find(x=>x.id===t.cuentaId);if(!a||a.tipo==='tdc'||!(num(t.monto)>0))return null;
  const keep=db.movements;let B,A;try{db.movements=keep.filter(x=>x.id!==exId);B=reserve()[a.id];db.movements=db.movements.concat([Object.assign({},t,{id:'__tmp',estado:'Confirmado',monto:num(t.monto)})]);A=reserve()[a.id]}finally{db.movements=keep}
  if(!B||!A)return null;const e=.005,nm=esc(accLabel(a));
  if(A.bal<-e&&A.bal<B.bal-e)return{html:'dejaría <b>'+nm+'</b> en sobregiro ('+money(A.bal)+')',text:'Esto dejaría la cuenta '+accLabel(a)+' en sobregiro ('+money(A.bal)+').'};
- if(A.comm>0&&A.free<-e&&A.free<B.free-e){const inv=-A.free-Math.max(0,-B.free),nl=(A.fundGap>e?['Fondo de emergencia']:[]).concat(A.goals.filter(x=>x.gap>e).map(x=>x.g.nombre)),gs=(nl.length?nl:(A.fund>0?['Fondo de emergencia']:[]).concat(A.goals.map(x=>x.g.nombre))).join(', ');
-  return{html:'supera lo <b>libre</b> de '+nm+' ('+money(Math.max(0,B.free))+') en <b>'+money(inv)+'</b> y comprometería: <b>'+esc(gs)+'</b>. Elige «Meta asociada» (una meta o el fondo de emergencia) para cargarlo ahí, cambia el monto o guárdalo igual (no se modifica nada solo, quedará una alerta).',text:'Este movimiento supera lo libre de '+accLabel(a)+' ('+money(Math.max(0,B.free))+') en '+money(inv)+' y comprometería: '+gs+'.\nNada se modificará automáticamente; quedará una alerta de «faltante».'}}
+ if(A.comm>0&&A.free<-e&&A.free<B.free-e){const inv=-A.free-Math.max(0,-B.free),nl=(A.fundGap>e?['Fondo de emergencia']:[]).concat(A.pockets.filter(x=>x.gap>e).map(x=>'Bolsillo '+x.p.nombre),A.goals.filter(x=>x.gap>e).map(x=>x.g.nombre)),gs=(nl.length?nl:(A.fund>0?['Fondo de emergencia']:[]).concat(A.pockets.map(x=>'Bolsillo '+x.p.nombre),A.goals.map(x=>x.g.nombre))).join(', ');
+  return{html:'supera lo <b>libre</b> de '+nm+' ('+money(Math.max(0,B.free))+') en <b>'+money(inv)+'</b> y comprometería: <b>'+esc(gs)+'</b>. Elige «Meta asociada» (una meta, un bolsillo o el fondo de emergencia) para cargarlo ahí, cambia el monto o guárdalo igual (no se modifica nada solo, quedará una alerta).',text:'Este movimiento supera lo libre de '+accLabel(a)+' ('+money(Math.max(0,B.free))+') en '+money(inv)+' y comprometería: '+gs+'.\nNada se modificará automáticamente; quedará una alerta de «faltante».'}}
  return null}
 function goalInfo(g){const L=goalMovs(g),acc=Math.max(0,L.reduce((s,m)=>s+goalAmt(m),0)),obj=num(g.objetivo),rest=Math.max(0,obj-acc),p=obj?acc/obj*100:0;
  let est=g.estado;if(est==='Activa'&&obj>0&&acc>=obj)est='Cumplida';
@@ -411,7 +416,7 @@ V.dashboard=()=>{
   ${kpi('Patrimonio neto',money(w.neto),'fa-landmark','indigo','Activos '+money(w.activos))}
   ${kpi('Tasa de ahorro',pct(tasa),'fa-piggy-bank','emerald','Meta ≥ 20%')}
   ${kpi('Liquidez total',money(w.liq),'fa-droplet','cyan','Cuentas bancarias')}
-  ${kpi('Libre (sin metas ni fondo)',money(freeTotal()),'fa-hand-holding-dollar','emerald','Saldo − metas − fondo')}
+  ${kpi('Libre disponible',money(freeTotal()),'fa-hand-holding-dollar','emerald','Saldo − fondo − bolsillos − metas')}
   ${kpi('Gastos fijos',pct(fijp),'fa-lock','amber','% de ingresos')}
   ${kpi('Endeudamiento',pct(deud),'fa-scale-unbalanced','rose','Deuda '+money(w.deudas))}
  </div>
@@ -499,11 +504,12 @@ function movForm(id){
   ${sel('Método de pago','metodo',opts(METODOS,m.metodo))}
   ${sel('Cuenta (origen)','cuentaId',opts(accs,m.cuentaId,'— Sin cuenta —'))}
   <div id="dest">${sel('Cuenta destino','cuentaDestinoId',opts(accs,m.cuentaDestinoId,'— Ninguna —'))}</div>
-  ${sel('Meta asociada','meta',opts(db.goals.map(g=>[g.id,g.nombre]).concat([[EMERG_META,'Fondo de emergencia']]),m.meta===EMERG_META?EMERG_META:(db.goals.find(g=>g.id===m.meta||g.nombre===m.meta)?.id||''),'— Ninguna —'))}
+  ${sel('Meta asociada','meta',opts(db.goals.map(g=>[g.id,g.nombre]).concat([[EMERG_META,'Fondo de emergencia']],db.pockets.map(p=>[PK+p.id,'Bolsillo · '+p.nombre])),(m.meta===EMERG_META||isPk(m.meta))?m.meta:(db.goals.find(g=>g.id===m.meta||g.nombre===m.meta)?.id||''),'— Ninguna —'))}
   ${sel('Proyecto','proyecto',opts(projList(m.proyecto),m.proyecto||'','— Sin proyecto —'))}
   ${sel('Estado','estado',opts(['Confirmado','Pendiente'],m.estado))}
  </div><div><label class="lbl">Notas</label><textarea class="inp" name="notas" rows="2">${esc(m.notas||'')}</textarea></div><div id="goalHint" class="text-xs mt-2 min-h-[1rem]"></div>`,
  (d,F)=>{const monto=num(d.monto),t=d.tipo;if(monto<=0){toast('El monto debe ser mayor a 0','err');return false}
+  {const pk=db.pockets.find(x=>PK+x.id===d.meta);if(pk&&t==='Gasto'){const bal=Math.max(0,pocketBal(pk,id));if(monto>bal+.005&&!confirm('Este gasto supera el saldo del bolsillo «'+pk.nombre+'» ('+money(bal)+') en '+money(monto-bal)+'.\n\n¿Guardar de todos modos?'))return false}}
   {const inv=invasion(Object.assign({},id?m:{},d,{monto}),id);if(inv&&!confirm(inv.text+'\n\n¿Guardar de todos modos?'))return false}
   if(!d.categoria){toast('Selecciona una categoría del catálogo','err');return false}
   if((t==='Transferencia'||t==='PagoTDC')&&(!d.cuentaId||!d.cuentaDestinoId||d.cuentaId===d.cuentaDestinoId)){toast('Elige dos cuentas distintas','err');return false}
@@ -511,7 +517,7 @@ function movForm(id){
   if(d.tipo==='Ingreso'||d.tipo==='Gasto')d.cuentaDestinoId='';
   const ci=cm().get(d.categoria);
   const o=Object.assign(id?m:{id:uid('m'),usuario:acctName(),dispositivo:device},d,{monto,macro:ci?ci.macro:d.macro});
-  put('movements',o,'movimiento');render();const gh=db.goals.filter(g=>['Activa','Pendiente'].includes(g.estado)&&goalMatches(g,o));toast('Movimiento guardado'+(o.estado==='Pendiente'?' · queda pendiente: no afecta saldos ni metas hasta confirmarlo':gh.length?(o.tipo==='Gasto'?' · retira de: ':' · suma a: ')+gh.map(g=>g.nombre).join(', '):'')+(emergMatch(o)?(o.tipo==='Gasto'?' · retira del fondo de emergencia':' · suma al fondo de emergencia'):''))},
+  put('movements',o,'movimiento');render();const gh=db.goals.filter(g=>['Activa','Pendiente'].includes(g.estado)&&goalMatches(g,o));toast('Movimiento guardado'+(o.estado==='Pendiente'?' · queda pendiente: no afecta saldos ni metas hasta confirmarlo':gh.length?(o.tipo==='Gasto'?' · retira de: ':' · suma a: ')+gh.map(g=>g.nombre).join(', '):'')+(emergMatch(o)?(o.tipo==='Gasto'?' · retira del fondo de emergencia':' · suma al fondo de emergencia'):'')+(o.tipo==='Gasto'&&isPk(o.meta)?' · retira del bolsillo':''))},
  {onOpen:F=>{
   const B=bindCat(F,m,{filter:c=>compat(F.tipo.value,c.macro),macro:F.macro});
   F.macro.style.pointerEvents='none';F.macro.style.opacity='.7';F.macro.tabIndex=-1;
@@ -522,6 +528,8 @@ function movForm(id){
    if(F.estado.value==='Pendiente'){gh.innerHTML='<span class="text-amber-600"><i class="fa-solid fa-hourglass-half"></i> Pendiente: no afecta saldos, reportes ni metas hasta que lo confirmes.'+(hits.length?' Al confirmarlo '+(t==='Gasto'?'retirará de':'sumará a')+': <b>'+names+'</b>.':'')+'</span>';return}
    gh.innerHTML=hits.length?`<span class="text-emerald-600"><i class="fa-solid fa-bullseye"></i> ${t==='Gasto'?'Retira de':'Suma a'} la meta: <b>${names}</b></span>`:(['Ahorro','Transferencia'].includes(t)?'<span class="text-amber-600"><i class="fa-solid fa-circle-info"></i> No suma a ninguna meta (revisa subcategoría/concepto o elige «Meta asociada»).</span>':'');
    if(emergMatch(tmp))gh.innerHTML+='<div class="text-emerald-600"><i class="fa-solid fa-life-ring"></i> '+(t==='Gasto'?'Retira del':'Suma al')+' <b>fondo de emergencia</b></div>';
+   if(isPk(tmp.meta)){const pk=db.pockets.find(x=>PK+x.id===tmp.meta);if(pk){const amt=num(F.monto.value),bal=pocketBal(pk,id);
+    gh.innerHTML+=t!=='Gasto'?'<div class="text-amber-600"><i class="fa-solid fa-circle-info"></i> Solo los gastos retiran de un bolsillo. Para aportar usa «Aportar» en Bancos › Bolsillos.</div>':'<div class="'+(amt>bal+.005?'text-rose-600':'text-emerald-600')+'"><i class="fa-solid fa-box-archive"></i> Retira del bolsillo <b>'+esc(pk.nombre)+'</b> (saldo '+money(Math.max(0,bal))+')'+(amt>bal+.005?' · supera el saldo por '+money(amt-Math.max(0,bal)):'')+(F.cuentaId.value&&F.cuentaId.value!==pk.cuentaId?' · el bolsillo está en otra cuenta ('+esc(accN(pk.cuentaId))+')':'')+'</div>'}}
    {const inv=invasion(Object.assign({},tmp,{tipo:t,cuentaId:F.cuentaId.value,monto:F.monto.value,estado:F.estado.value}),id);if(inv)gh.innerHTML+='<div class="mt-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300"><i class="fa-solid fa-triangle-exclamation"></i> Este movimiento '+inv.html+'</div>'}};
   F.addEventListener('change',upd);F.addEventListener('input',upd);upd();
  }})
@@ -626,14 +634,36 @@ function budForm(id){
   ui.pb.year=base.year;render();toast('Presupuesto guardado')},
  {onOpen:F=>{bindCat(F,b,{filter:notTrf,blankSub:'— General (toda la categoría) —',blankCon:'— Todos los conceptos —'})}})}
 
+function pocketsHtml(RS){const tot=db.pockets.reduce((a,p)=>a+Math.max(0,pocketBal(p)),0);
+ const cards=db.pockets.map(p=>{const bal=pocketBal(p),a=db.accounts.find(x=>x.id===p.cuentaId),r=RS[p.cuentaId],g=r&&r.pockets.find(x=>x.p===p),gap=g&&g.gap>.005;
+  return`<div class="card"><div class="flex items-start gap-2"><div class="mr-auto"><div class="font-semibold">${esc(p.nombre)}</div><div class="text-xs text-slate-500"><i class="fa-solid fa-building-columns"></i> ${a?esc(accLabel(a)):'<span class="text-rose-600">Cuenta eliminada</span>'}</div></div><div class="text-right"><div class="text-xl font-bold ${bal<-.005?'text-rose-600':''}">${money(bal)}</div><div class="text-[10px] text-slate-400">apartado</div></div></div>
+  ${p.descripcion?`<div class="text-xs text-slate-500 mt-1">${esc(p.descripcion)}</div>`:''}${bal<-.005?'<div class="text-xs mt-2 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300"><i class="fa-solid fa-triangle-exclamation"></i> Saldo negativo: se gastó más de lo apartado</div>':''}${gap?`<div class="text-xs mt-2 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300"><i class="fa-solid fa-triangle-exclamation"></i> Respaldo real <b>${money(g.real)}</b> de ${money(g.acc)}: faltan <b>${money(g.gap)}</b> en la cuenta</div>`:''}
+  <div class="flex flex-wrap gap-1 mt-3"><button class="btn btn-s btn-p" data-a="pk-in" data-id="${p.id}"><i class="fa-solid fa-plus"></i> Aportar</button><button class="btn btn-s" data-a="pk-out" data-id="${p.id}"><i class="fa-solid fa-minus"></i> Retirar</button><button class="btn btn-s" data-a="pk-hist" data-id="${p.id}"><i class="fa-solid fa-list"></i> Historial</button><button class="btn btn-s" data-a="pk-edit" data-id="${p.id}"><i class="fa-solid fa-pen"></i></button><button class="btn btn-s btn-d" data-a="pk-del" data-id="${p.id}"><i class="fa-solid fa-trash"></i></button></div></div>`}).join('');
+ return`<div class="mb-4"><div class="flex items-center gap-2 mb-2"><h3 class="font-semibold mr-auto"><i class="fa-solid fa-box-archive text-brand-600"></i> Bolsillos <span class="text-sm font-normal text-slate-500">· apartado ${money(tot)}</span></h3><button class="btn" data-a="pk-new"><i class="fa-solid fa-plus"></i> Bolsillo</button></div>${cards?`<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3">${cards}</div>`:'<p class="text-sm text-slate-500">Un bolsillo aparta un monto de una cuenta para que no lo cuentes como disponible, sin ser una meta. Aportas y retiras cuando quieras. Crea el primero con «+ Bolsillo».</p>'}</div>`}
+function pocketForm(id){const accs=db.accounts.filter(a=>a.tipo!=='tdc');if(!accs.length){toast('Primero crea una cuenta bancaria','err');return}
+ const p=id?db.pockets.find(x=>x.id===id):{nombre:'',cuentaId:accs[0].id,descripcion:''};
+ modalForm(id?'Editar bolsillo':'Nuevo bolsillo',`<div class="grid grid-cols-2 gap-3">${fld('Nombre','nombre',p.nombre,'text','required')}${sel('Cuenta donde está','cuentaId',opts(accs.map(a=>[a.id,accLabel(a)]),p.cuentaId))}</div>${fld('Descripción (opcional)','descripcion',p.descripcion||'')}${id?'':fld('Aporte inicial (opcional)','inicial','','number','step="0.01" min="0"')}${id?'':'<p class="text-xs text-slate-500">El aporte inicial aparta ese monto de la cuenta; no se mueve dinero real, solo deja de contarse como libre.</p>'}`,
+ d=>{const nm=d.nombre.trim();if(!nm)return false;if(db.pockets.some(x=>x.id!==id&&x.nombre.toLowerCase()===nm.toLowerCase())){toast('Ya existe un bolsillo con ese nombre','err');return false}
+  const o=Object.assign(p,{id:p.id||uid('pk')},{nombre:nm,cuentaId:d.cuentaId,descripcion:d.descripcion.trim()});put('pockets',o,'bolsillo');
+  if(!id&&num(d.inicial)>0)put('pocketTx',{id:uid('pt'),pocketId:o.id,fecha:today(),tipo:'aporte',monto:num(d.inicial),nota:'Aporte inicial'},'aporte de bolsillo');render()})}
+function pocketMove(id,tipo){const p=db.pockets.find(x=>x.id===id);if(!p)return;const R=reserve()[p.cuentaId],bal=pocketBal(p),ap=tipo==='aporte';
+ modalForm((ap?'Aportar a ':'Retirar de ')+p.nombre,`<p class="text-sm text-slate-500">Saldo del bolsillo: <b>${money(bal)}</b>${R?` · Libre en la cuenta: <b class="${R.free<0?'text-rose-600':''}">${money(R.free)}</b>`:''}</p><div class="grid grid-cols-2 gap-3">${fld('Fecha','fecha',today(),'date','required')}${fld('Monto','monto','','number','step="0.01" min="0.01" required')}</div>${fld('Nota (opcional)','nota')}${ap?'':'<p class="text-xs text-slate-500">Retirar devuelve el monto a «libre» en la cuenta. Para gastar desde el bolsillo registra un gasto con «Meta asociada › Bolsillo».</p>'}`,
+ d=>{const m=num(d.monto);if(m<=0){toast('El monto debe ser mayor a 0','err');return false}
+  if(!ap&&m>bal+.005){toast('El bolsillo solo tiene '+money(Math.max(0,bal)),'err');return false}
+  if(ap&&R&&m>Math.max(0,R.free)+.005&&!confirm('Este aporte supera lo libre de la cuenta ('+money(Math.max(0,R.free))+') en '+money(m-Math.max(0,R.free))+' y comprometería fondo, metas u otros bolsillos.\n\n¿Aportar de todos modos?'))return false;
+  put('pocketTx',{id:uid('pt'),pocketId:id,fecha:d.fecha,tipo,monto:m,nota:d.nota.trim()},'movimiento de bolsillo');render();toast((ap?'Aportado ':'Retirado ')+money(m)+(ap?' al bolsillo ':' del bolsillo ')+p.nombre)})}
+function pocketHist(id){const p=db.pockets.find(x=>x.id===id);if(!p)return;
+ const L=db.pocketTx.filter(t=>t.pocketId===id).map(t=>({f:t.fecha,tp:t.tipo==='aporte'?'Aporte':'Retiro',det:t.nota||'',v:t.tipo==='aporte'?num(t.monto):-num(t.monto),tx:t.id}))
+  .concat(db.movements.filter(m=>m.meta===PK+id&&m.tipo==='Gasto'&&isConf(m)).map(m=>({f:m.fecha,tp:'Gasto',det:pathLbl(m.categoria,m.subcategoria,m.concepto)+(m.notas?' · '+m.notas:''),v:-num(m.monto)}))).sort((a,b)=>b.f.localeCompare(a.f));
+ modal('Historial · '+p.nombre,`<p class="text-sm mb-3">Saldo: <b>${money(pocketBal(p))}</b></p>${tbl(['Fecha','Tipo','Detalle','Monto',''],L.map(r=>`<tr><td class="td">${r.f}</td><td class="td">${r.tp}</td><td class="td text-xs">${esc(r.det)}</td><td class="td text-right font-semibold ${r.v<0?'text-rose-600':'text-emerald-600'}">${r.v<0?'-':'+'}${money(Math.abs(r.v))}</td><td class="td">${r.tx?`<button class="btn btn-s btn-d" data-a="pk-tx-del" data-id="${r.tx}"><i class="fa-solid fa-trash"></i></button>`:''}</td></tr>`).join('')||'<tr><td class="td text-slate-400" colspan="5">Sin movimientos</td></tr>')}`,{wide:true})}
 V.bancos=()=>{const w=wealth(),b=w.b,RS=reserve();
  const cards=db.banks.map(bk=>{const ac=db.accounts.filter(a=>a.bankId===bk.id);
   return`<div class="card"><div class="flex items-center gap-2 mb-3"><div class="w-10 h-10 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center"><i class="fa-solid fa-building-columns"></i></div><h3 class="font-semibold mr-auto">${esc(bk.name)}</h3><button class="btn btn-s" data-a="bank-edit" data-id="${bk.id}"><i class="fa-solid fa-pen"></i></button><button class="btn btn-s btn-d" data-a="bank-del" data-id="${bk.id}"><i class="fa-solid fa-trash"></i></button></div>
-  <div class="space-y-2">${ac.map(a=>{const t=a.tipo==='tdc';return`<div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/40"><i class="fa-solid ${t?'fa-credit-card text-amber-500':'fa-wallet text-emerald-500'}"></i><div class="mr-auto"><div class="text-sm font-medium">${esc(a.nombre)}</div><div class="text-xs text-slate-500">${t?'Tarjeta · límite '+money(a.limite)+' · deuda '+money(Math.max(0,num(a.limite)-b[a.id])):'Cuenta'}</div>${!t&&RS[a.id]&&RS[a.id].comm>0?`<div class="text-xs mt-0.5">${RS[a.id].fund>0?'Fondo emerg. <b>'+money(RS[a.id].fund)+'</b> · ':''}${RS[a.id].commG>0?'En metas <b>'+money(RS[a.id].commG)+'</b> · ':''}Libre <b class="${RS[a.id].free<0?'text-rose-600':'text-emerald-600'}">${money(RS[a.id].free)}</b></div>`:''}</div><div class="text-right"><div class="font-bold ${b[a.id]<0?'text-rose-600':''}">${money(b[a.id])}</div>${t?'<div class="text-[10px] text-slate-400">disponible</div>':''}</div><button class="btn btn-s" data-a="acc-edit" data-id="${a.id}"><i class="fa-solid fa-pen"></i></button><button class="btn btn-s btn-d" data-a="acc-del" data-id="${a.id}"><i class="fa-solid fa-trash"></i></button></div>`}).join('')||'<p class="text-sm text-slate-400">Sin cuentas</p>'}</div>
+  <div class="space-y-2">${ac.map(a=>{const t=a.tipo==='tdc';return`<div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/40"><i class="fa-solid ${t?'fa-credit-card text-amber-500':'fa-wallet text-emerald-500'}"></i><div class="mr-auto"><div class="text-sm font-medium">${esc(a.nombre)}</div><div class="text-xs text-slate-500">${t?'Tarjeta · límite '+money(a.limite)+' · deuda '+money(Math.max(0,num(a.limite)-b[a.id])):'Cuenta'}</div>${!t&&RS[a.id]&&RS[a.id].comm>0?`<div class="text-xs mt-0.5">${RS[a.id].fund>0?'Fondo emerg. <b>'+money(RS[a.id].fund)+'</b> · ':''}${RS[a.id].commP>0?'Bolsillos <b>'+money(RS[a.id].commP)+'</b> · ':''}${RS[a.id].commG>0?'En metas <b>'+money(RS[a.id].commG)+'</b> · ':''}Libre <b class="${RS[a.id].free<0?'text-rose-600':'text-emerald-600'}">${money(RS[a.id].free)}</b></div>`:''}</div><div class="text-right"><div class="font-bold ${b[a.id]<0?'text-rose-600':''}">${money(b[a.id])}</div>${t?'<div class="text-[10px] text-slate-400">disponible</div>':''}</div><button class="btn btn-s" data-a="acc-edit" data-id="${a.id}"><i class="fa-solid fa-pen"></i></button><button class="btn btn-s btn-d" data-a="acc-del" data-id="${a.id}"><i class="fa-solid fa-trash"></i></button></div>`}).join('')||'<p class="text-sm text-slate-400">Sin cuentas</p>'}</div>
   <button class="btn btn-s mt-3" data-a="acc-new" data-id="${bk.id}"><i class="fa-solid fa-plus"></i> Cuenta / TDC</button></div>`}).join('');
  return`<div class="fade-in">${hdr('Bancos y cuentas',`<button class="btn" data-a="transfer"><i class="fa-solid fa-money-bill-transfer"></i> Transferir / Pagar TDC</button><button class="btn btn-p" data-a="bank-new"><i class="fa-solid fa-plus"></i> Banco</button>`)}
- ${pendNote()}<div class="mb-3">${reserveAlerts()}</div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${kpi('Liquidez total',money(w.liq),'fa-droplet','cyan','Cuentas')}${kpi('Libre (sin metas ni fondo)',money(freeTotal(RS)),'fa-hand-holding-dollar','emerald','Saldo − metas − fondo')}${kpi('Deuda en tarjetas',money(w.tdcDebt),'fa-credit-card','rose','Límite usado')}${kpi('Neto bancario',money(w.liq-w.tdcDebt),'fa-scale-balanced','indigo')}</div>
- <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${cards||'<p class="text-slate-400">Aún no hay bancos.</p>'}</div></div>`};
+ ${pendNote()}<div class="mb-3">${reserveAlerts()}</div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${kpi('Liquidez total',money(w.liq),'fa-droplet','cyan','Cuentas')}${kpi('Libre disponible',money(freeTotal(RS)),'fa-hand-holding-dollar','emerald','Saldo − fondo − bolsillos − metas')}${kpi('Deuda en tarjetas',money(w.tdcDebt),'fa-credit-card','rose','Límite usado')}${kpi('Neto bancario',money(w.liq-w.tdcDebt),'fa-scale-balanced','indigo')}</div>
+ ${pocketsHtml(RS)}<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${cards||'<p class="text-slate-400">Aún no hay bancos.</p>'}</div></div>`};
 
 function bankForm(id){const b=id?db.banks.find(x=>x.id===id):{name:''};modalForm(id?'Editar banco':'Nuevo banco',fld('Nombre del banco','name',b.name,'text','required'),d=>{put('banks',Object.assign(b,{id:b.id||uid('b')},{name:d.name.trim()}),'banco');render()})}
 function accForm(id,bankId){const a=id?db.accounts.find(x=>x.id===id):{bankId,nombre:'',tipo:'cuenta',saldoInicial:0,limite:0};
@@ -874,7 +904,7 @@ const dateCell=s=>({t:'n',v:serial(s),z:'yyyy-mm-dd'});
 const monCell=v=>({t:'n',v:num(v),z:'#,##0.00'});
 function widths(ws,w){ws['!cols']=w.map(x=>({wch:x}))}
 function needX(){if(!window.XLSX){toast('SheetJS no está disponible (sin conexión al CDN)','err');return false}return true}
-function movRow(m){return[dateCell(m.fecha),m.tipo,mac(m),m.categoria,monCell(m.monto),m.metodo||'',m.notas||'',Yr(m.fecha),Mo(m.fecha),Qn(m.fecha),(db.goals.find(g=>g.id===m.meta)?.nombre)||(m.meta===EMERG_META?'Fondo de emergencia':m.meta)||'',m.proyecto||'',m.estado||'',m.usuario||'',m.dispositivo||'',m.subcategoria||'',m.concepto||'']}
+function movRow(m){return[dateCell(m.fecha),m.tipo,mac(m),m.categoria,monCell(m.monto),m.metodo||'',m.notas||'',Yr(m.fecha),Mo(m.fecha),Qn(m.fecha),(db.goals.find(g=>g.id===m.meta)?.nombre)||(m.meta===EMERG_META?'Fondo de emergencia':isPk(m.meta)?'Bolsillo: '+(db.pockets.find(p=>PK+p.id===m.meta)?.nombre||''):m.meta)||'',m.proyecto||'',m.estado||'',m.usuario||'',m.dispositivo||'',m.subcategoria||'',m.concepto||'']}
 function tpl(){if(!needX())return;const wb=XLSX.utils.book_new();
  const ins=[['PLANTILLA DE HISTORIAL FINANCIERO'],[''],['1. Complete la hoja "Movimientos": una fila por transacción.'],['2. Fecha en formato AAAA-MM-DD (o fecha de Excel). Tipo: Ingreso, Gasto, Ahorro, Transferencia o PagoTDC.'],['3. Monto siempre positivo. Año, Mes y Quincena se calculan solos a partir de la Fecha.'],['4. Categoria, Subcategoria y Concepto deben existir en la hoja "Catálogos" (es el catálogo vigente de la aplicación); lo que no exista se detecta al importar.'],['5. Las hojas "Metas" y "Presupuestos" son opcionales; se importan si contienen filas. En "Presupuestos" puedes incluir categorías de Ingresos (ingreso esperado), de gasto y de ahorro.'],['6. Al importar, la aplicación valida, muestra una vista previa y detecta duplicados (Fecha+Monto+Categoría+Tipo+Método).'],[''],['Columnas de Movimientos: '+COLS_MOV.join(', ')]];
  const w1=XLSX.utils.aoa_to_sheet(ins);widths(w1,[110]);XLSX.utils.book_append_sheet(wb,w1,'Instrucciones');
@@ -907,6 +937,7 @@ async function readWB(file){const buf=await file.arrayBuffer();return XLSX.read(
 function sheetRows(wb,name){const sn=wb.SheetNames.find(n=>nk(n)===name);if(!sn)return null;return XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true})}
 const MES_N={enero:1,ene:1,febrero:2,feb:2,marzo:3,mar:3,abril:4,abr:4,mayo:5,may:5,junio:6,jun:6,julio:7,jul:7,agosto:8,ago:8,septiembre:9,setiembre:9,sep:9,sept:9,octubre:10,oct:10,noviembre:11,nov:11,diciembre:12,dic:12};
 const isPresSheet=n=>/presupuest|budget/.test(nk(n)),isMetaSheet=n=>nk(n)==='metas',isCatSheet=n=>/catalog/.test(nk(n));
+const metaIn=t=>{const v=String(t||'').trim();if(nk(v)==='fondodeemergencia')return EMERG_META;if(/^bolsillo/i.test(v)){const n=nk(v.replace(/^bolsillo\s*[:·-]?\s*/i,'')),pk=db.pockets.find(p=>nk(p.nombre)===n);return pk?PK+pk.id:''}return v};
 function parsePres(wb){const out={rows:[],skipped:0,sheet:'',hdrs:[],noQ:0};const sn=wb.SheetNames.find(isPresSheet);if(!sn)return out;out.sheet=sn;
  const raw=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true});if(raw.length)out.hdrs=Object.keys(raw[0]);
  raw.forEach(r=>{const o={};Object.keys(r).forEach(k=>o[nk(k)]=r[k]);const g=(...a)=>{for(const k of a)if(o[k]!==undefined&&o[k]!=='')return o[k];return''};
@@ -938,7 +969,7 @@ function showImport(){const I=ui.imp,R=I.rows,nErr=R.filter(r=>r.err.length).len
 function syncImpInputs(){const I=ui.imp;if(!I)return;document.querySelectorAll('[data-ir]').forEach(el=>{const r=I.rows[+el.dataset.ir],k=el.dataset.k,v=el.value.trim();if(k==='fecha')r.fecha=toDate(v)||v;else if(k==='tipo')r.tipo=normTipo(v)||v;else if(k==='monto'){r.montoRaw=v;r.monto=num(v)}else r[k]=v});document.querySelectorAll('[data-isel]').forEach(el=>I.sel[+el.dataset.isel]=el.checked);const p=$('#impPol'),a=$('#impAcc'),au=$('#impAuto');if(p)I.pol=p.value;if(a)I.acc=a.value;if(au)I.autoAdd=au.checked}
 function runImport(all){syncImpInputs();const I=ui.imp;I.rows.forEach(validateRow);let add=0,upd=0,skip=0,err=0;
  I.rows.forEach((r,i)=>{if(r.err.length){err++;return}if(!all&&!I.sel[i]){skip++;return}
-  const base={fecha:r.fecha,tipo:r.tipo,macro:r.macro,categoria:r.categoria,subcategoria:r.subcategoria,concepto:r.concepto,monto:r.monto,metodo:r.metodo,notas:r.notas,meta:nk(r.meta)==='fondodeemergencia'?EMERG_META:r.meta,proyecto:r.proyecto,estado:r.estado};
+  const base={fecha:r.fecha,tipo:r.tipo,macro:r.macro,categoria:r.categoria,subcategoria:r.subcategoria,concepto:r.concepto,monto:r.monto,metodo:r.metodo,notas:r.notas,meta:metaIn(r.meta),proyecto:r.proyecto,estado:r.estado};
   if(!base.macro)base.macro=cm().get(r.categoria)?.macro||(r.tipo==='Ingreso'?'Ingresos':r.tipo==='Ahorro'?'Ahorro':r.tipo==='Gasto'?'Necesidades':'Transferencias');
   if(I.autoAdd!==false)ensureCat(r.categoria,base.macro,r.subcategoria,r.concepto);
   if(I.autoAdd!==false&&r.proyecto&&!db.proyectos.includes(r.proyecto)){db.proyectos.push(r.proyecto);db.proyectosTs=now()}
@@ -1121,8 +1152,11 @@ const ACT={
  'page':id=>{ui.fm.page+=+id;render()},
  'bud-new':()=>budForm(),'bud-edit':id=>budForm(id),'bud-del':id=>{if(confirm('¿Eliminar este presupuesto?')){del('budgets',id,'presupuesto');render()}},
  'bank-new':()=>bankForm(),'bank-edit':id=>bankForm(id),'bank-del':id=>{if(db.accounts.some(a=>a.bankId===id)){toast('Elimina primero las cuentas de este banco','err');return}if(confirm('¿Eliminar el banco?')){del('banks',id,'banco');render()}},
- 'acc-new':id=>accForm(null,id),'acc-edit':id=>accForm(id),'acc-del':id=>{const k=db.movements.filter(m=>m.cuentaId===id||m.cuentaDestinoId===id).length;if(k){toast('La cuenta tiene '+k+' movimientos; reasígnalos o elimínalos primero','err');return}if(confirm('¿Eliminar la cuenta?')){del('accounts',id,'cuenta');render()}},
+ 'acc-new':id=>accForm(null,id),'acc-edit':id=>accForm(id),'acc-del':id=>{if(db.pockets.some(p=>p.cuentaId===id)){toast('La cuenta tiene bolsillos; elimínalos o cámbialos de cuenta primero','err');return}const k=db.movements.filter(m=>m.cuentaId===id||m.cuentaDestinoId===id).length;if(k){toast('La cuenta tiene '+k+' movimientos; reasígnalos o elimínalos primero','err');return}if(confirm('¿Eliminar la cuenta?')){del('accounts',id,'cuenta');render()}},
  'transfer':()=>transferForm(),
+ 'pk-new':()=>pocketForm(),'pk-edit':id=>pocketForm(id),'pk-in':id=>pocketMove(id,'aporte'),'pk-out':id=>pocketMove(id,'retiro'),'pk-hist':id=>pocketHist(id),
+ 'pk-del':id=>{const p=db.pockets.find(x=>x.id===id);if(!p)return;if(confirm('¿Eliminar el bolsillo «'+p.nombre+'»? Su saldo ('+money(pocketBal(p))+') vuelve a contarse como libre en la cuenta. Los gastos asociados conservan su registro.')){db.movements.forEach(m=>{if(m.meta===PK+id){m.meta='';m.updated=now()}});db.pocketTx.filter(t=>t.pocketId===id).forEach(t=>{db.pocketTx=db.pocketTx.filter(x=>x.id!==t.id);db.deleted[t.id]={col:'pocketTx',ts:now()}});del('pockets',id,'bolsillo');render()}},
+ 'pk-tx-del':id=>{const t=db.pocketTx.find(x=>x.id===id);if(!t)return;if(confirm('¿Eliminar este '+(t.tipo==='aporte'?'aporte':'retiro')+' de '+money(t.monto)+'?')){const pid=t.pocketId;del('pocketTx',id,'movimiento de bolsillo');render();pocketHist(pid)}},
  'goal-new':()=>goalForm(),'goal-edit':id=>goalForm(id),'goal-del':id=>{if(confirm('¿Eliminar la meta?')){del('goals',id,'meta');render()}},
  'goal-dup':id=>{const g=db.goals.find(x=>x.id===id);put('goals',{...g,id:uid('g'),nombre:g.nombre+' (copia)',estado:'Pendiente'},'meta');render();toast('Meta duplicada')},
  'goal-arch':id=>{const g=db.goals.find(x=>x.id===id);g.estado='Archivada';put('goals',g,'meta');render()},
@@ -1166,7 +1200,7 @@ const ACT={
  'install':()=>{if(dip){dip.prompt();dip=null}else toast('Usa el menú del navegador → "Instalar aplicación" (requiere https)','info')},
  'theme':toggleTheme,'dl-sw':()=>download('service-worker.js',SW_SRC,'text/javascript'),'dl-manifest':()=>download('manifest.json',JSON.stringify(manifest(),null,1),'application/json'),
  'demo':()=>{if(confirm('Se reemplazarán todos los datos locales por datos de demostración. ¿Continuar?')){db=seedDemo();migrate();commit('Cargar demo');ui.yFrom=ui.yTo=null;render();toast('Datos de demostración cargados')}},
- 'wipe':()=>{if(confirm('¿Borrar TODOS los datos locales? (No afecta OneDrive hasta sincronizar)')&&confirm('Confirma de nuevo: se eliminará todo.')){const keep=db.meta.remoteEtag;db={meta:{version:1,updated:now(),lastSync:0,remoteEtag:keep,dirty:true,lastBackup:null},settings:defSettings(),years:[],catalog:defaultCatalog(),banks:[],accounts:[],movements:[],budgets:[],goals:[],recurring:[],assets:[],deleted:{},pending:[],syncLog:[]};migrate();commit('Borrar todo');ui.yFrom=ui.yTo=null;render()}},
+ 'wipe':()=>{if(confirm('¿Borrar TODOS los datos locales? (No afecta OneDrive hasta sincronizar)')&&confirm('Confirma de nuevo: se eliminará todo.')){const keep=db.meta.remoteEtag;db={meta:{version:1,updated:now(),lastSync:0,remoteEtag:keep,dirty:true,lastBackup:null},settings:defSettings(),years:[],catalog:defaultCatalog(),banks:[],accounts:[],movements:[],budgets:[],goals:[],recurring:[],assets:[],pockets:[],pocketTx:[],deleted:{},pending:[],syncLog:[]};migrate();commit('Borrar todo');ui.yFrom=ui.yTo=null;render()}},
  'cf-all':id=>document.querySelectorAll('[data-cf]').forEach(s=>s.value=id),'cf-apply':()=>window._cfDone&&window._cfDone()
 };
 
