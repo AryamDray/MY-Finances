@@ -545,7 +545,7 @@ function movForm(id,pre){
   ${sel('Macrogrupo (según catálogo)','macro',opts(MACROS,m.macro||macroOf(m.categoria)))}
   ${fld('Monto','monto',m.monto,'number','step="0.01" min="0.01" required')}
   ${sel('Método de pago','metodo',opts(METODOS,m.metodo))}
-  ${sel('Cuenta (origen)','cuentaId',opts(accs,m.cuentaId,'— Sin cuenta —'))}
+  ${sel('<span id="lblCta">Cuenta</span>','cuentaId',opts(accs,m.cuentaId,'— Sin cuenta —'))}
   <div id="dest">${sel('Cuenta destino','cuentaDestinoId',opts(accs,m.cuentaDestinoId,'— Ninguna —'))}</div>
   ${sel('Meta asociada','meta',opts(db.goals.map(g=>[g.id,g.nombre]).concat([[EMERG_META,'Fondo de emergencia']],db.pockets.map(p=>[PK+p.id,'Bolsillo · '+p.nombre])),(m.meta===EMERG_META||isPk(m.meta))?m.meta:(db.goals.find(g=>g.id===m.meta||g.nombre===m.meta)?.id||''),'— Ninguna —'))}
   ${sel('Proyecto','proyecto',opts(projList(m.proyecto),m.proyecto||'','— Sin proyecto —'))}
@@ -565,7 +565,7 @@ function movForm(id,pre){
  {onOpen:F=>{
   const B=bindCat(F,m,{filter:c=>compat(F.tipo.value,c.macro),macro:F.macro});
   F.macro.style.pointerEvents='none';F.macro.style.opacity='.7';F.macro.tabIndex=-1;
-  const dst=()=>{$('#dest',F).style.display=['Transferencia','PagoTDC','Ahorro'].includes(F.tipo.value)?'':'none'};dst();
+  const dst=()=>{const tp=F.tipo.value;$('#lblCta',F).textContent=tp==='Ingreso'?'Cuenta destino (donde entra el ingreso)':tp==='Gasto'?'Cuenta de pago (de donde sale)':'Cuenta origen (de donde sale)';$('#dest',F).style.display=['Transferencia','PagoTDC','Ahorro'].includes(F.tipo.value)?'':'none'};dst();
   F.tipo.addEventListener('change',()=>{dst();B.retype(defCat(F.tipo.value))});
   const gh=$('#goalHint',F),upd=()=>{const t=F.tipo.value,tmp={fecha:F.fecha.value,tipo:t,categoria:F.categoria.value,subcategoria:F.subcategoria.value,concepto:F.concepto.value,macro:F.macro.value,cuentaDestinoId:F.cuentaDestinoId.value,meta:F.meta.value,estado:'Confirmado'};
    const hits=db.goals.filter(g=>['Activa','Pendiente'].includes(g.estado)&&goalMatches(g,tmp)),names=hits.map(g=>esc(g.nombre)).join(', ');
