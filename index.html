@@ -71,10 +71,11 @@
   <main id="view" class="p-3 lg:p-6 pb-24 lg:pb-8"></main>
  </div>
 </div>
-<nav id="bottomnav" class="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 grid grid-cols-5 text-xs" style="padding-bottom:env(safe-area-inset-bottom)">
+<nav id="bottomnav" class="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 grid grid-cols-6 text-xs" style="padding-bottom:env(safe-area-inset-bottom)">
  <button data-v="dashboard" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-chart-pie"></i>Inicio</button>
  <button data-v="movimientos" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-right-left"></i>Movim.</button>
  <button data-a="fab-quick" class="py-2 flex flex-col items-center gap-1 text-brand-600"><i class="fa-solid fa-circle-plus text-2xl"></i></button>
+ <button data-v="bancos" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-building-columns"></i>Bancos</button>
  <button data-v="metas" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-bullseye"></i>Metas</button>
  <button id="moreBtn" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-ellipsis"></i>Más</button>
 </nav>
@@ -1559,10 +1560,12 @@ V.ajustes=()=>{const s=db.settings,cid=localStorage.getItem('fp_clientId')||'',s
  <div class="card"><h3 class="font-semibold mb-2">Bitácora de sincronización</h3>${tbl(['Fecha','Hora','Usuario','Dispositivo','Operación','Resultado'],log)}</div></div>`};
 
 /* ============ RENDER / NAVEGACIÓN ============ */
-function buildNav(){$('#nav').innerHTML=NAV.map(n=>`<button class="navb" data-v="${n[0]}"><i class="fa-solid ${n[2]} w-5 text-center"></i>${n[1]}</button>`).join('');$('#devLbl').textContent=device}
+const NAV_TOP=['dashboard','movimientos','bancos','metas','recurrentes'],NAV_G=[['Deudas y ahorro','fa-piggy-bank',['deudas','emergencia','presupuesto','patrimonio']],['Planear','fa-compass',['flujo','proyeccion','jubilacion','simulador','puntuacion','reportes']],['Datos y herramientas','fa-screwdriver-wrench',['salud','datos','pruebas','ayuda']]];
+function buildNav(){const nb=id=>{const n=NAV.find(x=>x[0]===id);return n?`<button class="navb" data-v="${n[0]}"><i class="fa-solid ${n[2]} w-5 text-center"></i>${n[1]}</button>`:''};
+ $('#nav').innerHTML=NAV_TOP.map(nb).join('')+NAV_G.map(g=>`<details class="navg"><summary class="navb cursor-pointer select-none"><i class="fa-solid ${g[1]} w-5 text-center"></i>${g[0]}<i class="fa-solid fa-chevron-down ml-auto text-[10px] opacity-60"></i></summary><div class="pl-3 space-y-1 mt-1">${g[2].map(nb).join('')}</div></details>`).join('')+nb('ajustes');$('#devLbl').textContent=device}
 function fillYears(){const ys=years(),[a,b]=range();['yFrom','yFrom2'].forEach(id=>$('#'+id).innerHTML=opts(ys,a));['yTo','yTo2'].forEach(id=>$('#'+id).innerHTML=opts(ys,b))}
 function render(){_cm=null;killCharts();ui.after=null;const v=V[ui.view]||V.dashboard;const keepY=window.scrollY;$('#view').innerHTML=v();
- $('#title').textContent=(NAV.find(n=>n[0]===ui.view)||[])[1]||'';document.querySelectorAll('[data-v]').forEach(b=>{if(b.classList.contains('navb'))b.classList.toggle('act',b.dataset.v===ui.view)});
+ $('#title').textContent=(NAV.find(n=>n[0]===ui.view)||[])[1]||'';document.querySelectorAll('[data-v]').forEach(b=>{if(b.classList.contains('navb'))b.classList.toggle('act',b.dataset.v===ui.view)});document.querySelectorAll('#nav details.navg').forEach(d=>{if(d.querySelector('.navb.act'))d.open=true});
  fillYears();updateBadge();try{updateAlertBadge()}catch(e){}if(ui.after)ui.after();window.scrollTo(0,keepY)}
 function go(v){ui.view=v;closeSidebar();closeModal(true);window.scrollTo(0,0);render()}
 const openSidebar=()=>{$('#sidebar').classList.remove('-translate-x-full');$('#backdrop').classList.remove('hidden')};
