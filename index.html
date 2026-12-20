@@ -80,7 +80,7 @@
  <button id="moreBtn" class="py-2 flex flex-col items-center gap-1"><i class="fa-solid fa-ellipsis"></i>Más</button>
 </nav>
 <div id="toasts"></div>
-<div id="fab" class="fixed right-4 bottom-20 md:bottom-6 z-40 flex flex-col items-end gap-2">
+<div id="fab" class="fixed right-4 bottom-6 z-40 hidden md:flex flex-col items-end gap-2">
  <div id="fabMenu" class="hidden flex flex-col items-end gap-2">
   <button class="btn btn-p shadow-lg" data-a="fab-quick"><i class="fa-solid fa-bolt-lightning"></i> Gasto rápido</button>
   <button class="btn shadow-lg" data-a="fab-new"><i class="fa-solid fa-pen-to-square"></i> Movimiento completo</button>
@@ -282,7 +282,7 @@ const pocketBal=(p,exId)=>{let v=0;db.pocketTx.forEach(t=>{if(t.pocketId===p.id)
 const savAmt=m=>m.tipo==='Gasto'?-num(m.monto):num(m.monto);
 const emergPath=()=>pathLbl(db.settings.emergCat,db.settings.emergSub,db.settings.emergCon);
 
-const accLabel=a=>{const b=db.banks.find(x=>x.id===a.bankId);return(b?b.name+' · ':'')+a.nombre};
+const accLabel=a=>{const b=db.banks.find(x=>x.id===a.bankId);return(b&&b.name!==a.nombre?b.name+' · ':'')+a.nombre};
 const accOpen=()=>db.accounts.filter(a=>!a.cerrada);
 const accPairs=f=>db.accounts.filter(f||(()=>true)).map(a=>a.cerrada?[a.id,accLabel(a)+' (cerrada)',true]:[a.id,accLabel(a)]);
 const bkS=()=>ui.bk||(ui.bk={closed:false});
@@ -439,7 +439,7 @@ const tbl=(h,rows,cls='')=>`<div class="overflow-x-auto rounded-xl border border
 const bar=(p,c)=>`<div class="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="bar h-full rounded-full bg-${c}-500" style="width:${clamp(p,0,100)}%"></div></div>`;
 const IND={green:['emerald','En camino'],amber:['amber','Atención'],red:['rose','En riesgo']};
 const charts={};
-function chart(id,cfg){if(!window.Chart)return;const el=document.getElementById(id);if(!el)return;if(charts[id])charts[id].destroy();const dark=document.documentElement.classList.contains('dark');Chart.defaults.color=dark?'#cbd5e1':'#475569';Chart.defaults.borderColor=dark?'#334155':'#e2e8f0';
+function chart(id,cfg){if(!window.Chart)return;const el=document.getElementById(id);if(!el)return;if(charts[id])charts[id].destroy();const dark=document.documentElement.classList.contains('dark');Chart.defaults.locale='en-US';Chart.defaults.color=dark?'#cbd5e1':'#475569';Chart.defaults.borderColor=dark?'#334155':'#e2e8f0';
  cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});charts[id]=new Chart(el,cfg)}
 function killCharts(){Object.values(charts).forEach(c=>c.destroy());Object.keys(charts).forEach(k=>delete charts[k])}
 function download(name,data,type){const b=data instanceof Blob?data:new Blob([data],{type:type||'application/octet-stream'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
@@ -448,7 +448,7 @@ const hdr=(t,btns='')=>`<div class="flex flex-wrap items-center gap-2 mb-4"><h2 
 /* ============ VISTAS ============ */
 const V={};
 const NAV=[['dashboard','Dashboard','fa-chart-pie'],['movimientos','Movimientos','fa-right-left'],['presupuesto','Presupuesto','fa-wallet'],['bancos','Bancos y cuentas','fa-building-columns'],['deudas','Deudas y préstamos','fa-hand-holding-dollar'],['reportes','Reportes y tendencias','fa-chart-column'],['metas','Metas','fa-bullseye'],['emergencia','Fondo de emergencia','fa-life-ring'],['recurrentes','Pagos recurrentes','fa-calendar-check'],['patrimonio','Patrimonio','fa-landmark'],['proyeccion','Proyección','fa-chart-line'],['puntuacion','Salud financiera','fa-heart-pulse'],['simulador','Simulador «¿y si…?»','fa-flask'],['flujo','Flujo de caja','fa-water'],['jubilacion','Jubilación','fa-umbrella-beach'],['salud','Salud de datos','fa-stethoscope'],['pruebas','Pruebas automáticas','fa-vial-circle-check'],['datos','Excel y datos','fa-file-excel'],['ajustes','Sincronización y ajustes','fa-gear'],['ayuda','Ayuda','fa-circle-question']];
-const kpi=(l,v,ic,c,s='')=>`<div class="card"><div class="flex items-center justify-between"><span class="text-xs font-semibold uppercase text-slate-500">${l}</span><span class="w-9 h-9 rounded-xl flex items-center justify-center bg-${c}-100 text-${c}-600 dark:bg-${c}-900/40"><i class="fa-solid ${ic}"></i></span></div><div class="text-2xl font-bold mt-2">${v}</div><div class="text-xs text-slate-500 mt-1">${s}</div></div>`;
+const kpi=(l,v,ic,c,s='')=>`<div class="card"><div class="flex items-center justify-between"><span class="text-xs font-semibold uppercase text-slate-500">${l}</span><span class="w-9 h-9 rounded-xl flex items-center justify-center bg-${c}-100 text-${c}-600 dark:bg-${c}-900/40"><i class="fa-solid ${ic}"></i></span></div><div class="text-xl sm:text-2xl font-bold mt-2 leading-tight break-words">${v}</div><div class="text-xs text-slate-500 mt-1">${s}</div></div>`;
 
 V.dashboard=()=>{
  const[ya,yb]=range(),mv=mvC(),w=wealth();let ing=0,gas=0,aho=0,fij=0,nec=0,des=0;
@@ -474,7 +474,7 @@ V.dashboard=()=>{
  <div class="text-sm text-slate-500">Periodo analizado: <b>${ya}${ya!==yb?' – '+yb:''}</b> · ${mv.length} movimientos</div>${pendNote()}${alertBox()}${reserveAlerts()}
  <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
   ${kpi('Patrimonio neto',money(w.neto),'fa-landmark','indigo','Activos '+money(w.activos))}
-  ${kpi('Tasa de ahorro',pct(tasa),'fa-piggy-bank','emerald','Meta ≥ 20%')}
+  ${kpi('Tasa de ahorro',pct(tasa),'fa-piggy-bank','emerald','Meta ≥ '+(num(db.settings.scoreAhorro)||20)+'%')}
   ${kpi('Liquidez total',money(w.liq),'fa-droplet','cyan','Cuentas bancarias')}
   ${kpi('Libre disponible',money(freeTotal()),'fa-hand-holding-dollar','emerald','Saldo − fondo − bolsillos − metas')}
   ${kpi('Gastos fijos',pct(fijp),'fa-lock','amber','% de ingresos')}
@@ -1111,6 +1111,7 @@ ALERT_SRC.push(()=>{const n=healthChecks().filter(h=>h.sev>=2).reduce((q,h)=>q+h
 function quickCombos(tipo){const from=addDays(today(),-120),C={};db.movements.filter(m=>m.tipo===tipo&&!m.info&&m.fecha>=from&&m.categoria).forEach(m=>{const k=[m.categoria,m.subcategoria||'',m.concepto||''].join('|'),c=C[k]||(C[k]={n:0,cat:m.categoria,sub:m.subcategoria||'',con:m.concepto||'',cta:m.cuentaId,met:m.metodo,last:''});c.n++;if(m.fecha>=c.last){c.last=m.fecha;c.cta=m.cuentaId;c.met=m.metodo}});return Object.values(C).sort((a,b)=>b.n-a.n).slice(0,10)}
 function quickForm(tipo){tipo=tipo==='Ingreso'?'Ingreso':'Gasto';const lm=db.movements.filter(x=>!isAdj(x)&&x.tipo===tipo).sort((a,b)=>(b.updated||0)-(a.updated||0))[0],C=quickCombos(tipo),S={cat:'',sub:'',con:'',met:lm?.metodo||'Débito'},cats=[...new Set(db.catalog.filter(c=>compat(tipo,c.macro)).map(c=>c.categoria))],lb=c=>c.con||c.sub||c.cat;
  modalForm(tipo==='Gasto'?'Gasto rápido':'Ingreso rápido',`<div class="flex gap-2"><button type="button" class="btn btn-s ${tipo==='Gasto'?'btn-p':''}" data-q="Gasto">Gasto</button><button type="button" class="btn btn-s ${tipo==='Ingreso'?'btn-p':''}" data-q="Ingreso">Ingreso</button><button type="button" class="btn btn-s ml-auto" data-q="full">Formulario completo</button></div>
+ <div class="flex gap-2"><button type="button" class="btn btn-s" data-q="tpl"><i class="fa-solid fa-bolt"></i> Plantillas</button><button type="button" class="btn btn-s" data-q="dup"><i class="fa-solid fa-clone"></i> Duplicar último</button></div>
  ${fld('Monto','monto','','number','step="0.01" min="0.01" inputmode="decimal" required style="font-size:1.6rem;font-weight:700"')}
  <div><label class="lbl">Toca una categoría usada recientemente</label><div class="flex flex-wrap gap-1.5">${C.map((c,i)=>`<button type="button" class="qchip px-2.5 py-1 rounded-full text-xs border border-slate-300 dark:border-slate-600" data-qi="${i}">${esc(lb(c))}${lb(c)!==c.cat?`<span class="opacity-60"> · ${esc(c.cat)}</span>`:''}</button>`).join('')||'<span class="text-xs text-slate-500">Aún no hay historial reciente: elige una categoría abajo.</span>'}</div></div>
  ${sel('O elige otra categoría','qcat',opts(cats,'','— Elegir —'))}
@@ -1122,6 +1123,7 @@ function quickForm(tipo){tipo=tipo==='Ingreso'?'Ingreso':'Gasto';const lm=db.mov
   put('movements',o,'movimiento');render();toast((tipo==='Gasto'?'Gasto':'Ingreso')+' guardado · '+money(monto)+' · '+S.cat)},
  {onOpen:F=>{const info=$('#qsel',F),chips=[...F.querySelectorAll('.qchip')],mark=i=>chips.forEach((c,j)=>{c.classList.toggle('btn-p',j===i)});
   F.addEventListener('click',e=>{const b=e.target.closest('[data-q],[data-qi]');if(!b)return;
+   if(b.dataset.q==='tpl'){closeModal(true);tplPicker();return}if(b.dataset.q==='dup'){closeModal(true);dupLast();return}
    if(b.dataset.q){const m=F.monto.value;closeModal(true);if(b.dataset.q==='full')movForm(null,{tipo,monto:m,cuentaId:F.cuentaId.value,categoria:S.cat||undefined,subcategoria:S.sub,concepto:S.con,macro:S.cat?macroOf(S.cat):undefined});else quickForm(b.dataset.q);return}
    const i=+b.dataset.qi,c=C[i];S.cat=c.cat;S.sub=c.sub;S.con=c.con;S.met=c.met||S.met;if(c.cta&&[...F.cuentaId.options].some(o=>o.value===c.cta))F.cuentaId.value=c.cta;F.qcat.value='';mark(i);info.textContent=[c.cat,c.sub,c.con].filter(Boolean).join(' › ')});
   F.qcat.addEventListener('change',()=>{if(!F.qcat.value)return;S.cat=F.qcat.value;S.sub='';S.con='';mark(-1);info.textContent=S.cat});
@@ -1162,7 +1164,7 @@ function scoreParts(k,ctx){const cur=today().slice(0,7),live=k===cur,y=+k.slice(
  let ks=[0,1,2].map(i=>{const d=new Date(y,mo-1-i,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}).filter(x=>ctx.mm[x]);if(live&&ks.length>1)ks=ks.filter(x=>x!==k);
  const ing=ks.reduce((q,x)=>q+ctx.mm[x].ing,0),gas=ks.reduce((q,x)=>q+ctx.mm[x].gas,0),n=ks.length||1,P={},E=ctx.E;
  if(E.avg>0){const act=Math.max(0,db.movements.filter(m=>emergMatch(m)&&m.fecha<=until).reduce((q,m)=>q+emergAmt(m),0)),mes=act/E.avg;P.fondo={v:clampN(mes/E.meses*100),det:`cubre ${mes.toFixed(1)} de ${E.meses} meses de gasto`,x:{act,avg:E.avg,meses:E.meses}}}
- if(ing>0){const r=(ing-gas)/ing;const meta=(num(db.settings.scoreAhorro)||20)/100;P.ahorro={v:clampN(r/meta*100),det:`ahorras ${Math.round(r*100)}% de tus ingresos (meta ${Math.round(meta*100)}%)`,x:{im:ing/n,g:gas/n,meta}}}
+ if(ing>0){const r=(ing-gas)/ing;const meta=(num(db.settings.scoreAhorro)||20)/100;P.ahorro={v:clampN(r/meta*100),det:`ahorras ${Math.round(r*100)}% de tus ingresos en los últimos ${ks.length} meses cerrados (meta ${Math.round(meta*100)}%)`,x:{im:ing/n,g:gas/n,meta}}}
  if(ctx.cuotas>0){const im=ing/n,ratio=im>0?ctx.cuotas/im:1;P.deudas={v:clampN((0.5-ratio)/0.35*100),det:`las cuotas son ${Math.round(ratio*100)}% de tu ingreso (ideal bajo 15%)`,x:{im,cuotas:ctx.cuotas}}}else P.deudas={v:100,det:'sin cuotas de deuda'};
  if(ctx.ret!=null)P.jub={v:clampN(ctx.ret),det:`llevas ${Math.round(ctx.ret)}% de lo necesario`};
  return P}
@@ -1178,7 +1180,7 @@ function scoreCard(){const H=scoreSeries(6),cur=H[H.length-1];if(cur.s==null)ret
 
 /* ============ PRUEBAS AUTOMÁTICAS ============ */
 function runTests(){const real=db,res=[],t=today();
- const mk=()=>({meta:{version:1,updated:now(),lastSync:0,remoteEtag:null,dirty:false,lastBackup:null},settings:defSettings(),years:[],catalog:defaultCatalog(),banks:[{id:'bT',nombre:'Banco T'}],accounts:[{id:'A',bankId:'bT',nombre:'Cuenta A',tipo:'cuenta',saldoInicial:100},{id:'B',bankId:'bT',nombre:'Cuenta B',tipo:'cuenta',saldoInicial:0}],movements:[],budgets:[],goals:[],recurring:[],assets:[],pockets:[],pocketTx:[],recons:[],templates:[],installments:[],loans:[],deleted:{},pending:[],syncLog:[]});
+ const mk=()=>({meta:{version:1,updated:now(),lastSync:0,remoteEtag:null,dirty:false,lastBackup:null},settings:defSettings(),years:[],catalog:defaultCatalog(),banks:[{id:'bT',name:'Banco T'}],accounts:[{id:'A',bankId:'bT',nombre:'Cuenta A',tipo:'cuenta',saldoInicial:100},{id:'B',bankId:'bT',nombre:'Cuenta B',tipo:'cuenta',saldoInicial:0}],movements:[],budgets:[],goals:[],recurring:[],assets:[],pockets:[],pocketTx:[],recons:[],templates:[],installments:[],loans:[],deleted:{},pending:[],syncLog:[]});
  let n=0;const M=(o)=>Object.assign({id:'t'+(++n),fecha:t,tipo:'Gasto',macro:'Necesidades',categoria:'Alimentación',subcategoria:'',concepto:'',monto:1,cuentaId:'A',cuentaDestinoId:'',metodo:'Débito',notas:'',meta:'',proyecto:'',estado:'Confirmado'},o);
  const near=(a,b,e=.02)=>Math.abs(a-b)<=e;
  const T=(name,exp,fn)=>{let got,ok=false;try{db=mk();migrate();_cm=null;got=fn(db);ok=typeof exp==='function'?exp(got):(typeof exp==='number'&&typeof got==='number'?near(got,exp):JSON.stringify(got)===JSON.stringify(exp))}catch(e){got='ERROR: '+e.message}finally{db=real;_cm=null}res.push({name,exp:typeof exp==='function'?'(condición)':exp,got,ok})};
